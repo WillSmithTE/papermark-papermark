@@ -14,6 +14,26 @@ import { getSupportedContentType } from "@/lib/utils/get-content-type";
 import { sanitizePlainText } from "@/lib/utils/sanitize-html";
 
 /**
+ * Determines whether a hostname belongs to Vercel Blob storage.
+ * Matches both the project-configured distribution hosts and the default
+ * `*.public.blob.vercel-storage.com` domain so uploads work out-of-the-box
+ * during local setup even when no distribution host env var is configured.
+ */
+export const isVercelBlobHostname = (hostname: string): boolean => {
+  if (hostname.endsWith(".public.blob.vercel-storage.com")) {
+    return true;
+  }
+
+  const distributionHosts = [
+    process.env.NEXT_PRIVATE_UPLOAD_DISTRIBUTION_HOST,
+    process.env.NEXT_PRIVATE_UPLOAD_DISTRIBUTION_HOST_US,
+    process.env.VERCEL_BLOB_HOST,
+  ].filter((host): host is string => Boolean(host));
+
+  return distributionHosts.some((host) => hostname === host);
+};
+
+/**
  * Validates basic security aspects of paths and URLs
  * Prevents directory traversal, null byte injection, and double encoding attacks
  */
@@ -85,10 +105,7 @@ const createFilePathValidator = () => {
             const isValidNotionDomain = validNotionDomains.includes(hostname);
 
             // Check for vercel blob storage
-            let isVercelBlob = false;
-            if (process.env.VERCEL_BLOB_HOST) {
-              isVercelBlob = hostname.startsWith(process.env.VERCEL_BLOB_HOST);
-            }
+            const isVercelBlob = isVercelBlobHostname(hostname);
 
             // If it's not a standard Notion domain or Vercel blob, check if it's a custom Notion domain
             if (!isNotionSite && !isValidNotionDomain && !isVercelBlob) {
@@ -337,12 +354,17 @@ export const documentUploadSchema = z
         // S3_PATH should use file paths, not URLs
         return !data.url.startsWith("https://");
       } else if (data.storageType === "VERCEL_BLOB") {
-        // VERCEL_BLOB can use either Notion URLs or S3 paths (for migration)
+        // VERCEL_BLOB can use Vercel Blob URLs, Notion URLs, or S3 paths (for migration)
         if (data.url.startsWith("https://")) {
-          // Must be a Notion URL for VERCEL_BLOB
           try {
             const urlObj = new URL(data.url);
             const hostname = urlObj.hostname;
+
+            // Vercel Blob storage URLs
+            if (isVercelBlobHostname(hostname)) {
+              return true;
+            }
+
             const isStandardNotion =
               hostname === "www.notion.so" ||
               hostname === "notion.so" ||

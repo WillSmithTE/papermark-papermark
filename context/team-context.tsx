@@ -34,11 +34,18 @@ const TeamContext = createContext<TeamContextType>(initialState);
 
 export const TeamProvider = ({ children }: TeamContextProps): JSX.Element => {
   const { teams, loading } = useTeams();
-  const [currentTeam, setCurrentTeamState] = useState<Team | null>(null);
+  const [selectedTeam, setSelectedTeamState] = useState<Team | null>(null);
+
+  // Always read the selected team off the latest teams list so that edits made
+  // elsewhere (e.g. renaming the team in settings) are reflected immediately.
+  const currentTeam = useMemo(() => {
+    if (!selectedTeam) return null;
+    return teams?.find((team) => team.id === selectedTeam.id) ?? selectedTeam;
+  }, [teams, selectedTeam]);
 
   // Effect to set initial currentTeam on mount
   useEffect(() => {
-    if (!teams || teams.length === 0 || currentTeam) return;
+    if (!teams || teams.length === 0 || selectedTeam) return;
 
     const savedTeamId =
       typeof localStorage !== "undefined"
@@ -56,15 +63,15 @@ export const TeamProvider = ({ children }: TeamContextProps): JSX.Element => {
     }
 
     if (teamToSet) {
-      setCurrentTeamState(teamToSet);
+      setSelectedTeamState(teamToSet);
       if (typeof localStorage !== "undefined") {
         localStorage.setItem("currentTeamId", teamToSet.id);
       }
     }
-  }, [teams, currentTeam]);
+  }, [teams, selectedTeam]);
 
   const setCurrentTeam = useCallback((team: Team) => {
-    setCurrentTeamState(team);
+    setSelectedTeamState(team);
     if (typeof localStorage !== "undefined") {
       localStorage.setItem("currentTeamId", team.id);
     }
